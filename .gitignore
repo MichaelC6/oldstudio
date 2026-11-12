@@ -1,0 +1,7 @@
+# Saved Studio pages used as reference. They contain live session data
+# (XSRF token, session IDs, channel IDs), so never commit them.
+*.html
+*_files/
+!extension/**/*.html
+*.zip
+.DS_Store
