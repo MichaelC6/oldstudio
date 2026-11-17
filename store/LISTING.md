@@ -1,6 +1,6 @@
 # Chrome Web Store submission
 
-Upload: `dist/old-studio-analytics-1.2.0.zip` (rebuild with `./scripts/package.sh`)
+Upload: `dist/old-studio-analytics-1.2.1.zip` (rebuild with `./scripts/package.sh`)
 
 ## Store listing tab
 

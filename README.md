@@ -31,7 +31,7 @@ Click the toolbar icon to open the menu. Flipping a switch reloads open Studio t
 
 ## Engaged views (optional)
 
-Studio's normal views metric is `EXTERNAL_VIEWS`. Engaged views (`ENGAGED_VIEWS`) only count plays that last past the first few seconds, and Studio normally only offers them in Advanced mode. Since YouTube's 2025 Shorts change, this mostly matters for Shorts.
+Studio's normal views metric is `EXTERNAL_VIEWS`. Engaged views (`ENGAGED_VIEWS`) only count plays that last past the first few seconds, and Studio normally only offers them in Advanced mode. YouTube now counts a view from the first frame, so normal views run well above engaged views.
 
 When the switch is on, `background.js` also registers `engaged.js` in the page. For Studio's analytics calls (`/youtubei/v1/yta_web/get_cards`, `join`, `get_screen`, `get_video_snapshot_data`), sent by both `fetch` and `XMLHttpRequest`, it:
 

@@ -30,6 +30,9 @@
   const FROM = '"EXTERNAL_VIEWS"';
   const TO = '"ENGAGED_VIEWS"';
   const ENDPOINT = /\/youtubei\/v1\/yta_web\/(get_cards|join|get_screen|get_video_snapshot_data)(\?|$)/;
+  const TAG = '[Old Studio engaged views]';
+  const log = (...args) => console.info(TAG, ...args);
+  log('active on', location.pathname);
 
   const swapRequest = (body) =>
     typeof body === 'string' && body.includes(FROM) && !body.includes(TO)
@@ -40,33 +43,88 @@
     try { return new URL(typeof input === 'string' ? input : input.url, location.href).href; }
     catch { return ''; }
   };
+  const endpointOf = (url) => (url.match(ENDPOINT) || [])[1];
+  const describe = (body) =>
+    typeof body !== 'string' ? `non-text body (${Object.prototype.toString.call(body)})`
+      : body.includes(TO) ? 'already asks for engaged views'
+      : 'no EXTERNAL_VIEWS in request';
+
+  // JSON replies may start with an anti-XSSI prefix such as )]}'
+  const parse = (text) => {
+    const i = text.search(/[{[]/);
+    try { return i < 0 ? null : { prefix: text.slice(0, i), json: JSON.parse(text.slice(i)) }; }
+    catch { return null; }
+  };
+  const failedKeys = (json) =>
+    ((json && json.results) || []).filter((r) => r && r.value && r.value.failure).map((r) => r.key);
+
+  // Run the swapped call. Returns { status, statusText, headers, text } for the
+  // reply Studio should see. Whole-call failures fall back to the original call.
+  // For batched join calls, any node YouTube refused with engaged views is
+  // re-fetched with the original body and merged in, so it shows normal views.
+  const runSwapped = async (send, endpoint, original, swapped) => {
+    let response;
+    try {
+      response = await send(swapped);
+    } catch (error) {
+      log(endpoint, 'swapped call failed, using normal views:', String(error));
+      return null;
+    }
+    if (!response.ok) {
+      log(endpoint, `swapped call returned HTTP ${response.status}, using normal views`);
+      return null;
+    }
+    let text = await response.text();
+    const parsed = parse(text);
+    const failed = failedKeys(parsed && parsed.json);
+    if (failed.length) {
+      try {
+        const retry = await send(original);
+        const fallback = parse(await retry.text());
+        const byKey = new Map(((fallback && fallback.json.results) || []).map((r) => [r.key, r]));
+        parsed.json.results = parsed.json.results.map((r) => (failed.includes(r.key) && byKey.has(r.key) ? byKey.get(r.key) : r));
+        text = parsed.prefix + JSON.stringify(parsed.json);
+        log(endpoint, `engaged views refused for ${failed.length} card(s), those show normal views:`, failed.join(', '));
+      } catch (error) {
+        log(endpoint, 'could not re-fetch refused cards:', String(error));
+      }
+    }
+    const count = (text.match(/"ENGAGED_VIEWS"/g) || []).length;
+    log(endpoint, `swapped to engaged views (${count} value${count === 1 ? '' : 's'} in reply)`);
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+      text: swapResponse(text),
+    };
+  };
 
   // ---- fetch ---------------------------------------------------------------
   const nativeFetch = window.fetch;
   window.fetch = async function (input, init) {
     const url = urlOf(input);
-    if (!ENDPOINT.test(url)) return nativeFetch.apply(this, arguments);
+    const endpoint = endpointOf(url);
+    if (!endpoint) return nativeFetch.apply(this, arguments);
 
     let body = init && init.body;
     if (body == null && input instanceof Request) {
       try { body = await input.clone().text(); } catch { body = null; }
     }
     const swapped = swapRequest(body);
-    if (swapped == null) return nativeFetch.apply(this, arguments);
+    if (swapped == null) {
+      log(endpoint, '(fetch) not changed:', describe(body));
+      return nativeFetch.apply(this, arguments);
+    }
 
     const request = new Request(input, init);
-    try {
-      const response = await nativeFetch.call(this, new Request(request, { body: swapped }));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const text = swapResponse(await response.text());
-      return new Response(text, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      });
-    } catch {
-      return nativeFetch.call(this, new Request(request, { body }));
-    }
+    const send = (b) => nativeFetch.call(window, new Request(request, { body: b }));
+    const result = await runSwapped(send, endpoint, body, swapped);
+    if (!result) return send(body);
+    return new Response(result.text, {
+      status: result.status,
+      statusText: result.statusText,
+      headers: result.headers,
+    });
   };
 
   // ---- XMLHttpRequest ------------------------------------------------------
@@ -107,8 +165,13 @@
 
   XHR.send = function (body) {
     const s = state.get(this);
-    const swapped = s && s.method.toUpperCase() === 'POST' && ENDPOINT.test(s.url) ? swapRequest(body) : null;
-    if (swapped == null) return nativeSend.apply(this, arguments);
+    const endpoint = s && s.method.toUpperCase() === 'POST' ? endpointOf(s.url) : null;
+    if (!endpoint) return nativeSend.apply(this, arguments);
+    const swapped = swapRequest(body);
+    if (swapped == null) {
+      log(endpoint, '(xhr) not changed:', describe(body));
+      return nativeSend.apply(this, arguments);
+    }
 
     const xhr = this;
     const replay = (args, sendBody) => {
@@ -117,21 +180,24 @@
       if (args === s.args) for (const [n, v] of s.headers) nativeSetHeader.call(xhr, n, v);
       nativeSend.call(xhr, sendBody);
     };
-
-    nativeFetch(s.url, {
+    const send = (b) => nativeFetch.call(window, s.url, {
       method: 'POST',
       headers: s.headers,
-      body: swapped,
+      body: b,
       credentials: 'include',
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const text = swapResponse(await response.text());
-        const blobUrl = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    });
+
+    runSwapped(send, endpoint, body, swapped)
+      .then((result) => {
+        if (!result) return replay(s.args, body);
+        const blobUrl = URL.createObjectURL(new Blob([result.text], { type: 'application/json' }));
         replay(['GET', blobUrl, true], null);
         setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
       })
-      .catch(() => replay(s.args, body));
+      .catch((error) => {
+        log(endpoint, 'error, using normal views:', String(error));
+        replay(s.args, body);
+      });
   };
 
   // ---- small on-page note --------------------------------------------------
