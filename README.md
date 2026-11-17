@@ -33,11 +33,13 @@ Click the toolbar icon to open the menu. Flipping a switch reloads open Studio t
 
 Studio's normal views metric is `EXTERNAL_VIEWS`. Engaged views (`ENGAGED_VIEWS`) only count plays that last past the first few seconds, and Studio normally only offers them in Advanced mode. YouTube now counts a view from the first frame, so normal views run well above engaged views.
 
-When the switch is on, `background.js` also registers `engaged.js` in the page. For Studio's analytics calls (`/youtubei/v1/yta_web/get_cards`, `join`, `get_screen`, `get_video_snapshot_data`), sent by both `fetch` and `XMLHttpRequest`, it:
+When the switch is on, `background.js` also registers `engaged.js` in the page. For any Studio API call (`/youtubei/v1/...`, sent by `fetch` or `XMLHttpRequest`) that asks for `EXTERNAL_VIEWS`, except exports and saved-report edits, it:
 
 1. Sends the call with `ENGAGED_VIEWS` in place of `EXTERNAL_VIEWS`.
 2. Renames `ENGAGED_VIEWS` back to `EXTERNAL_VIEWS` in the reply, so every "Views" card, chart and table shows engaged views.
-3. Sends the original call if YouTube rejects the swapped one, so cards that don't support engaged views (for example realtime) show normal views instead of an error.
+3. Sends the original call if YouTube rejects the swapped one. In batched `join` calls, only the cards YouTube refused are re-fetched with normal views.
+
+Every step is logged to the DevTools console with the prefix `[Old Studio engaged views]`.
 
 Calls that already ask for `ENGAGED_VIEWS` (Advanced mode with both metrics picked) aren't changed. Labels still say "Views", so a small "Views = engaged views" note shows in the corner of Analytics pages. The Content list, the Dashboard and YouTube's public view counts use other systems and still show normal views.
 

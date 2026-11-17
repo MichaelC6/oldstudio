@@ -3,8 +3,8 @@
  *
  * Only registered when the user turns on "Use engaged views" in the popup.
  *
- * Studio's analytics pages load their numbers from JSON calls to
- * /youtubei/v1/yta_web/{get_cards,join,get_screen,get_video_snapshot_data}.
+ * Studio loads its numbers from JSON calls to /youtubei/v1/... (analytics
+ * uses yta_web/join and friends, the dashboard uses creator/* calls).
  * Normal views are the metric "EXTERNAL_VIEWS"; engaged views are
  * "ENGAGED_VIEWS" (views that stay past the first few seconds; Studio
  * normally only offers it in Advanced mode).
@@ -29,7 +29,10 @@
 
   const FROM = '"EXTERNAL_VIEWS"';
   const TO = '"ENGAGED_VIEWS"';
-  const ENDPOINT = /\/youtubei\/v1\/yta_web\/(get_cards|join|get_screen|get_video_snapshot_data)(\?|$)/;
+  // Any Studio API call (youtubei) whose body asks for EXTERNAL_VIEWS is
+  // swapped, except exports and saved-report edits.
+  const API = /\/youtubei\/v1\/([A-Za-z_]+(?:\/[A-Za-z_]+)?)(\?|$)/;
+  const SKIP = new Set(['yta_web/csv_export', 'yta_web/google_sheets_export', 'yta_web/upsert_group', 'yta_web/delete_group']);
   const TAG = '[Old Studio engaged views]';
   const log = (...args) => console.info(TAG, ...args);
   log('active on', location.pathname);
@@ -43,7 +46,23 @@
     try { return new URL(typeof input === 'string' ? input : input.url, location.href).href; }
     catch { return ''; }
   };
-  const endpointOf = (url) => (url.match(ENDPOINT) || [])[1];
+  const endpointOf = (url) => {
+    const m = url.match(API);
+    return m && !SKIP.has(m[1]) ? m[1] : null;
+  };
+  // Log each endpoint once (plus every swap), so the console shows which
+  // calls carry the views numbers without flooding it.
+  const seen = new Set();
+  let calls = 0;
+  setTimeout(() => {
+    if (!calls) log('no Studio API calls seen after 8s. Studio may be sending them some other way.');
+  }, 8000);
+  const noteSkip = (endpoint, via, body) => {
+    const key = `${endpoint}|${via}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    log(endpoint, `(${via}) not changed:`, describe(body));
+  };
   const describe = (body) =>
     typeof body !== 'string' ? `non-text body (${Object.prototype.toString.call(body)})`
       : body.includes(TO) ? 'already asks for engaged views'
@@ -63,6 +82,7 @@
   // For batched join calls, any node YouTube refused with engaged views is
   // re-fetched with the original body and merged in, so it shows normal views.
   const runSwapped = async (send, endpoint, original, swapped) => {
+    log(endpoint, 'asks for views, trying engaged views');
     let response;
     try {
       response = await send(swapped);
@@ -105,6 +125,7 @@
     const url = urlOf(input);
     const endpoint = endpointOf(url);
     if (!endpoint) return nativeFetch.apply(this, arguments);
+    calls++;
 
     let body = init && init.body;
     if (body == null && input instanceof Request) {
@@ -112,7 +133,7 @@
     }
     const swapped = swapRequest(body);
     if (swapped == null) {
-      log(endpoint, '(fetch) not changed:', describe(body));
+      noteSkip(endpoint, 'fetch', body);
       return nativeFetch.apply(this, arguments);
     }
 
@@ -167,9 +188,10 @@
     const s = state.get(this);
     const endpoint = s && s.method.toUpperCase() === 'POST' ? endpointOf(s.url) : null;
     if (!endpoint) return nativeSend.apply(this, arguments);
+    calls++;
     const swapped = swapRequest(body);
     if (swapped == null) {
-      log(endpoint, '(xhr) not changed:', describe(body));
+      noteSkip(endpoint, 'xhr', body);
       return nativeSend.apply(this, arguments);
     }
 

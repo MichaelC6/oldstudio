@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Old Studio Analytics",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Restores the classic YouTube Studio Analytics pages in place of the new Insights hub.",
   "minimum_chrome_version": "111",
   "icons": {
