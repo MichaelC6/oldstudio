@@ -1,20 +1,26 @@
 {
   "manifest_version": 3,
   "name": "Old Studio Analytics",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Restores the classic YouTube Studio Analytics pages in place of the new Insights hub.",
+  "minimum_chrome_version": "111",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "content_scripts": [
-    {
-      "matches": ["https://studio.youtube.com/*"],
-      "js": ["inject.js"],
-      "run_at": "document_start",
-      "world": "MAIN",
-      "all_frames": false
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["https://studio.youtube.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Old Studio Analytics",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
     }
-  ]
+  }
 }

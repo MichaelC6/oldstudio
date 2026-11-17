@@ -5,3 +5,6 @@
 !extension/**/*.html
 *.zip
 .DS_Store
+dist/
+safari/build/
+!store/screenshots/mock.html

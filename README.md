@@ -10,7 +10,7 @@ The new Insights hub and the classic Analytics pages are in the same Studio buil
 WebFEAllStudioByChannel__enable_analytics_hub_web: true   -> Insights hub
 ```
 
-This extension runs before Studio's own scripts (`world: "MAIN"`, `run_at: "document_start"`). It sets that flag, plus the artist and playlist versions, to `false` in `ytcfg`. Studio then works as it did before the rollout:
+This extension registers `inject.js` to run before Studio's own scripts (`world: "MAIN"`, `runAt: "document_start"`) whenever the popup toggle is on. It sets that flag, plus the artist and playlist versions, to `false` in `ytcfg`. Studio then works as it did before the rollout:
 
 - Channel nav item reads **Analytics** again, not **Insights**
 - `/analytics/hub_*` URLs are redirected by Studio's own router to `/analytics/tab-overview/...`
@@ -24,7 +24,22 @@ YouTube's own code renders everything, with your live data. The extension never 
 2. Click **Load unpacked** and select the `extension/` folder
 3. Reload any open `studio.youtube.com` tabs
 
-To switch back to Insights, turn the extension off in `chrome://extensions` and reload Studio.
+Click the toolbar icon to open the menu. Flipping a switch reloads open Studio tabs right away.
+
+- **Classic Analytics** (default on): classic Analytics pages instead of the Insights hub. Studio can only show one design per page load, so you can't have both menus at once.
+- **Use engaged views** (default off): Analytics "Views" show engaged views instead.
+
+## Engaged views (optional)
+
+Studio's normal views metric is `EXTERNAL_VIEWS`. Engaged views (`ENGAGED_VIEWS`) only count plays that last past the first few seconds, and Studio normally only offers them in Advanced mode. Since YouTube's 2025 Shorts change, this mostly matters for Shorts.
+
+When the switch is on, `background.js` also registers `engaged.js` in the page. For Studio's analytics calls (`/youtubei/v1/yta_web/get_cards`, `join`, `get_screen`, `get_video_snapshot_data`), sent by both `fetch` and `XMLHttpRequest`, it:
+
+1. Sends the call with `ENGAGED_VIEWS` in place of `EXTERNAL_VIEWS`.
+2. Renames `ENGAGED_VIEWS` back to `EXTERNAL_VIEWS` in the reply, so every "Views" card, chart and table shows engaged views.
+3. Sends the original call if YouTube rejects the swapped one, so cards that don't support engaged views (for example realtime) show normal views instead of an error.
+
+Calls that already ask for `ENGAGED_VIEWS` (Advanced mode with both metrics picked) aren't changed. Labels still say "Views", so a small "Views = engaged views" note shows in the corner of Analytics pages. The Content list, the Dashboard and YouTube's public view counts use other systems and still show normal views.
 
 ## If it stops working
 

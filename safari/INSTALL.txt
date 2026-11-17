@@ -1,0 +1,62 @@
+OLD STUDIO ANALYTICS FOR SAFARI
+Get the old YouTube Studio design back: classic "Analytics" instead of "Insights".
+
+Needs: a Mac with macOS 12 or newer and Safari 16.4 or newer.
+Takes about 2 minutes.
+
+
+1. MOVE THE APP
+   Drag "Old Studio Analytics.app" into your Applications folder.
+
+
+2. LET YOUR MAC OPEN IT
+   This app isn't from the App Store, so macOS blocks it the first time.
+   Pick ONE of these:
+
+   Option A, using Terminal (fastest):
+     Open Terminal (Applications > Utilities > Terminal), paste this line, and press Return:
+
+       xattr -dr com.apple.quarantine "/Applications/Old Studio Analytics.app"
+
+   Option B, using System Settings:
+     - Double-click the app. When macOS says it can't be opened, click Done.
+     - Open System Settings > Privacy & Security, scroll down, and click "Open Anyway"
+       next to "Old Studio Analytics". Enter your password if asked.
+
+
+3. OPEN THE APP ONCE
+   Double-click "Old Studio Analytics" in Applications. A small window appears.
+   You can leave it open for now. Opening it once is what adds the extension to Safari.
+
+
+4. LET SAFARI USE IT
+   The extension isn't signed through Apple's App Store, so Safari needs one setting turned on:
+
+   a. Safari > Settings > Advanced: tick "Show features for web developers".
+   b. Safari > Settings > Developer: tick "Allow unsigned extensions" and enter your password.
+      (On older Safari: use the Develop menu in the menu bar > "Allow Unsigned Extensions".)
+
+
+5. TURN IT ON
+   a. Safari > Settings > Extensions: tick "Old Studio Analytics".
+   b. Go to studio.youtube.com. Click the Old Studio Analytics icon in the toolbar
+      (or the "aA" / puzzle icon in the address bar) and choose
+      "Always Allow on This Website".
+   c. Reload the page. The left menu should say "Analytics" again instead of "Insights".
+
+
+IMPORTANT: SAFARI RESETS STEP 4b EVERY TIME IT QUITS
+   Safari switches "Allow unsigned extensions" off whenever you quit Safari, which turns
+   the extension off too. After restarting Safari, redo step 4b. The extension stays
+   ticked; it only needs that setting back on.
+
+
+TO GO BACK TO INSIGHTS
+   Untick it in Safari > Settings > Extensions and reload Studio.
+
+TO REMOVE IT COMPLETELY
+   Quit Safari, then drag "Old Studio Analytics" from Applications to the Trash.
+
+DOES IT COLLECT DATA?
+   No. It doesn't collect, store, or send anything. It runs only on studio.youtube.com,
+   and only tells YouTube Studio to use its classic Analytics pages, which are still built in.
