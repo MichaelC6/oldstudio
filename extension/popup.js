@@ -1,7 +1,6 @@
-const DEFAULTS = { enabled: true, engaged: false };
+const DEFAULTS = { enabled: true };
 const LABELS = {
   enabled: ['On: classic Analytics pages', 'Off: new Insights hub'],
-  engaged: ['On: Analytics "Views" show engaged views', 'Off: normal views'],
 };
 
 const status = document.getElementById('status');

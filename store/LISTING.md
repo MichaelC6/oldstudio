@@ -1,6 +1,6 @@
 # Chrome Web Store submission
 
-Upload: `dist/old-studio-analytics-1.2.2.zip` (rebuild with `./scripts/package.sh`)
+Upload: `dist/old-studio-analytics-1.3.0.zip` (rebuild with `./scripts/package.sh`)
 
 ## Store listing tab
 
@@ -26,11 +26,9 @@ Restores the classic YouTube Studio Analytics pages in place of the new Insights
 >
 > How it works: the classic pages are still in YouTube Studio. The extension tells Studio to use them instead of the new hub. Everything you see is YouTube's own interface with your own live data. Nothing is rebuilt or faked.
 >
-> Privacy: the extension does not collect or transmit any data. It only remembers your on/off choices on your own computer, never contacts any server other than YouTube itself, and runs only on studio.youtube.com.
+> Privacy: the extension does not collect or transmit any data. It only remembers your on/off choice on your own computer, never contacts any server other than YouTube itself, and runs only on studio.youtube.com.
 >
 > Switch between classic Analytics and the new Insights hub at any time from the toolbar button. Open Studio tabs reload automatically.
->
-> Optional, off by default: "Use engaged views" makes the Analytics "Views" numbers show engaged views (plays that last past the first few seconds), which Studio otherwise only offers in Advanced mode.
 >
 > Not affiliated with or endorsed by YouTube or Google.
 
@@ -45,13 +43,13 @@ Restores the classic YouTube Studio Analytics pages in place of the new Insights
 > Restores the classic YouTube Studio Analytics interface on studio.youtube.com instead of the new Insights hub.
 
 **Host permission justification (`https://studio.youtube.com/*`):**
-> The extension's only function is to change which analytics interface YouTube Studio loads. It must run on studio.youtube.com before Studio's scripts start, to set Studio's analytics-hub feature flag to off. If the user turns on the optional engaged-views setting, it also changes which views metric Studio's own analytics requests ask for. It reloads open Studio tabs when the user flips a switch, so the change applies right away. It runs on no other site.
+> The extension's only function is to change which analytics interface YouTube Studio loads. It must run on studio.youtube.com before Studio's scripts start, to set Studio's analytics-hub feature flag to off. It reloads open Studio tabs when the user flips the switch, so the change applies right away. It runs on no other site.
 
 **`scripting` justification:**
-> Used to register and unregister the extension's bundled scripts on studio.youtube.com when the user turns its options (classic Analytics, engaged views) on or off from the toolbar popup. No code is fetched remotely; only the packaged inject.js and engaged.js are registered.
+> Used to register and unregister the extension's bundled script on studio.youtube.com when the user turns classic Analytics on or off from the toolbar popup. No code is fetched remotely; only the packaged inject.js is registered.
 
 **`storage` justification:**
-> Stores two on/off settings (classic Analytics, engaged views) locally, so the user's choice from the toolbar popup is remembered. No personal data is stored.
+> Stores one on/off setting (classic Analytics) locally, so the user's choice from the toolbar popup is remembered. No personal data is stored.
 
 **Are you using remote code?** No. All code is in the package. No eval, no externally loaded scripts.
 

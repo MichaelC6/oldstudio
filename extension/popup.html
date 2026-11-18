@@ -20,8 +20,6 @@
   input:checked ~ .knob { transform: translateX(16px); background: #3ea6ff; }
   input:focus-visible ~ .knob { outline: 2px solid #fff; outline-offset: 2px; }
   input:disabled ~ * { opacity: .6; }
-  label.row + label.row { border-top: 1px solid #3f3f3f; }
-  .hint { padding: 0 16px 12px; color: #888; font-size: 11px; }
   footer { padding: 0 16px 14px; color: #aaa; font-size: 12px; min-height: 31px; }
   footer.error { color: #ff8a80; }
 </style>
@@ -39,18 +37,6 @@
       <div class="knob"></div>
     </div>
   </label>
-  <label class="row">
-    <div class="text">
-      <b>Use engaged views</b>
-      <span data-mode="engaged">&nbsp;</span>
-    </div>
-    <div class="switch">
-      <input type="checkbox" data-key="engaged" role="switch" disabled>
-      <div class="track"></div>
-      <div class="knob"></div>
-    </div>
-  </label>
-  <p class="hint">Engaged views count only plays that last past the first few seconds.</p>
   <footer id="status"></footer>
   <script src="popup.js"></script>
 </body>

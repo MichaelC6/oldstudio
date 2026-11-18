@@ -1,7 +1,6 @@
-// Registers the page-world scripts on studio.youtube.com according to the
-// popup switches, stored in chrome.storage.local:
+// Registers the page-world script on studio.youtube.com according to the
+// popup switch, stored in chrome.storage.local:
 //   enabled: classic Analytics (inject.js), default on
-//   engaged: use engaged views (engaged.js), default off
 
 const COMMON = {
   matches: ['https://studio.youtube.com/*'],
@@ -13,7 +12,6 @@ const COMMON = {
 
 const SCRIPTS = [
   { setting: 'enabled', fallback: true, script: { ...COMMON, id: 'old-studio-analytics', js: ['inject.js'] } },
-  { setting: 'engaged', fallback: false, script: { ...COMMON, id: 'old-studio-engaged-views', js: ['engaged.js'] } },
 ];
 
 const DEFAULTS = Object.fromEntries(SCRIPTS.map(({ setting, fallback }) => [setting, fallback]));
@@ -31,6 +29,13 @@ async function apply() {
   const registered = new Set(
     (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id),
   );
+  // Drop registrations left over from removed options (e.g. engaged views).
+  const known = new Set(SCRIPTS.map(({ script }) => script.id));
+  const stale = [...registered].filter((id) => !known.has(id));
+  if (stale.length) {
+    await chrome.scripting.unregisterContentScripts({ ids: stale });
+    await chrome.storage.local.remove('engaged');
+  }
   for (const { setting, script } of SCRIPTS) {
     const on = !!settings[setting];
     if (on && !registered.has(script.id)) {
