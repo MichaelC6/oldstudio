@@ -16,6 +16,15 @@
  *
  * We trap `window.ytcfg` so the config store can never expose those flags as
  * true, no matter when or how they are written.
+ *
+ * Since Studio 1.20261204 the flag is gone: the hub is shown when the channel
+ * itself says `features.analyticsHubEligible.status ===
+ * "CREATOR_FEATURE_STATUS_ENABLED"`. That channel data reaches the page in
+ * three ways, and each is patched to report the feature as disabled:
+ *   - inline prefetch: ytcfg CHUNKED_PREFETCH_DATA (promises of channel data)
+ *   - older inline prefetch: ytcfg PREFETCH (JSON strings, read via JSON.parse)
+ *   - API replies (creator/get_creator_channels etc.), read via JSON.parse or
+ *     Response.json()
  */
 (() => {
   'use strict';
@@ -32,6 +41,51 @@
   });
 
   const HARDENED = Symbol('oldStudioHardened');
+
+  // ---- channel feature: analyticsHubEligible -------------------------------
+  const HUB_FEATURE = 'analyticsHubEligible';
+  const DISABLED = 'CREATOR_FEATURE_STATUS_DISABLED';
+
+  // Walk parsed data and mark every analyticsHubEligible feature disabled.
+  const disableHub = (value, depth = 0) => {
+    if (!value || typeof value !== 'object' || depth > 40) return value;
+    if (Array.isArray(value)) {
+      for (const item of value) disableHub(item, depth + 1);
+      return value;
+    }
+    for (const key of Object.keys(value)) {
+      const child = value[key];
+      if (key === HUB_FEATURE && child && typeof child === 'object') {
+        try { child.status = DISABLED; } catch {}
+      } else if (child && typeof child === 'object') {
+        disableHub(child, depth + 1);
+      }
+    }
+    return value;
+  };
+
+  const nativeParse = JSON.parse;
+  JSON.parse = function (text) {
+    const result = nativeParse.apply(this, arguments);
+    return typeof text === 'string' && text.includes(HUB_FEATURE) ? disableHub(result) : result;
+  };
+
+  if (window.Response && Response.prototype.json) {
+    const nativeJson = Response.prototype.json;
+    Response.prototype.json = function () {
+      return nativeJson.apply(this, arguments).then((data) => disableHub(data));
+    };
+  }
+
+  // CHUNKED_PREFETCH_DATA: [{ key, data: Promise<channel> }, ...]
+  const patchChunkedPrefetch = (list) => {
+    if (!Array.isArray(list)) return list;
+    return list.map((entry) =>
+      entry && entry.data && typeof entry.data.then === 'function'
+        ? Object.assign({}, entry, { data: entry.data.then((data) => disableHub(data)) })
+        : entry,
+    );
+  };
 
   // Pin each forced flag on a flags object. Returns the object to store
   // (a patched copy if the original can't be modified).
@@ -61,6 +115,13 @@
       Object.defineProperty(cfg, 'EXPERIMENT_FLAGS', {
         get: () => flags,
         set: (next) => { flags = patchFlags(next); },
+        enumerable: true,
+        configurable: true,
+      });
+      let chunked = patchChunkedPrefetch(cfg.CHUNKED_PREFETCH_DATA);
+      Object.defineProperty(cfg, 'CHUNKED_PREFETCH_DATA', {
+        get: () => chunked,
+        set: (next) => { chunked = patchChunkedPrefetch(next); },
         enumerable: true,
         configurable: true,
       });
