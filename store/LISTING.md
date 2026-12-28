@@ -58,7 +58,7 @@ Restores the classic YouTube Studio Analytics pages in place of the new Insights
 - I do not use or transfer user data for purposes unrelated to my item's single purpose
 - I do not use or transfer user data to determine creditworthiness or for lending purposes
 
-**Privacy policy URL:** not required if no data is collected. If the form asks anyway, publish a one-line policy at a public URL (for example a GitHub Gist) and link it: "Old Studio Analytics does not collect, store, or transmit any user data." The repo itself is private, so don't link it.
+**Privacy policy URL:** not required if no data is collected. If the form asks anyway, link the Privacy section of the public README: `https://github.com/MichaelC6/oldstudio#privacy`
 
 ## Distribution tab
 

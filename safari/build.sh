@@ -35,7 +35,7 @@ universal "$APP/Contents/MacOS/$APP_NAME" \
 
 # Web extension payload.
 cp web/manifest.json web/background.js "$APPEX/Contents/Resources/"
-cp "$ROOT/extension/inject.js" "$APPEX/Contents/Resources/"
+cp "$ROOT/extension/inject.js" "$ROOT/extension/THIRD_PARTY_NOTICES.txt" "$APPEX/Contents/Resources/"
 cp -R "$ROOT/extension/icons" "$APPEX/Contents/Resources/"
 
 # App icon.

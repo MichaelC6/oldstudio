@@ -363,6 +363,8 @@
     return Boolean(state?.ui?.commentsUiState?.common?.isCommentLoadingItemVisible);
   };
 
+  // Keyframes adapted from Polymer's paper-progress (BSD-3-Clause, Copyright (c)
+  // 2015 The Polymer Project Authors). See THIRD_PARTY_NOTICES.txt.
   const SMOOTH_BAR_CSS = `
 html[${SMOOTH_BAR_ATTR}] ${HEADER_PROGRESS_SELECTOR} {
   opacity: 0 !important;

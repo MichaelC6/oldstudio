@@ -2,6 +2,8 @@
 
 A Chrome extension that brings back the classic **YouTube Studio Analytics** pages in place of the new "Insights" hub.
 
+This is an unofficial project. It is not affiliated with or endorsed by YouTube or Google.
+
 ## How it works
 
 When the toolbar switch is on, Chrome runs `inject.js` in Studio's main page at `document_start`. It disables the Insights flags and changes the page's local copy of `analyticsHubEligible`. Your channel settings on YouTube stay the same.
@@ -23,6 +25,10 @@ Analytics pages load the module immediately. On other Studio pages, the extensio
 The **Classic Analytics** switch in the toolbar popup is on by default. Changing it reloads open Studio tabs, so save any edits first. Discarded tabs pick up the change when you reopen them.
 
 To update an unpacked copy, click **Reload** on the extension in `chrome://extensions` and refresh Studio.
+
+## Privacy
+
+The extension runs only on `studio.youtube.com`. It has no server, analytics or tracking, and it never sends your data to the developer or third parties. Reports load through Studio's own services. The only thing it saves is your switch setting, in Chrome's local extension storage.
 
 ## If it stops working
 
@@ -51,3 +57,13 @@ location.reload()
 ## Development
 
 Run `node --test tests/*.test.cjs` for the offline regression tests. Build the Chrome upload ZIP with `./scripts/package.sh`.
+
+The Safari port in `safari/` is unfinished.
+
+Never commit saved Studio pages or full request logs, or attach them to an issue. They contain session tokens and channel data. `.gitignore` blocks saved `.html` pages and their `_files` folders.
+
+## License
+
+[MIT](LICENSE). The loading-bar animation comes from Polymer's `paper-progress` and keeps its BSD license. See [THIRD_PARTY_NOTICES.txt](extension/THIRD_PARTY_NOTICES.txt).
+
+YouTube and YouTube Studio are trademarks of Google LLC.
