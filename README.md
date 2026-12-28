@@ -1,5 +1,8 @@
 # Old Studio Analytics
 
+[![Follow @Toasted_6 on X](https://img.shields.io/badge/Follow_on_X-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/Toasted_6)
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/toasted_6)
+
 A Chrome extension that brings back the classic **YouTube Studio Analytics** pages in place of the new "Insights" hub.
 
 This is an unofficial project. It is not affiliated with or endorsed by YouTube or Google.
