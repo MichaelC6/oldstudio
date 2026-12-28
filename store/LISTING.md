@@ -1,6 +1,6 @@
 # Chrome Web Store submission
 
-Upload: `dist/old-studio-analytics-2.1.zip` (rebuild with `./scripts/package.sh`)
+Upload `dist/old-studio-analytics-2.3.zip` (rebuild with `./scripts/package.sh`).
 
 ## Store listing tab
 
@@ -26,9 +26,9 @@ Restores the classic YouTube Studio Analytics pages in place of the new Insights
 >
 > How it works: the classic pages are still in YouTube Studio. The extension tells Studio to use them instead of the new hub. Everything you see is YouTube's own interface with your own live data. Nothing is rebuilt or faked.
 >
-> Privacy: the extension does not collect or transmit any data. It only remembers your on/off choice on your own computer, never contacts any server other than YouTube itself, and runs only on studio.youtube.com.
+> The extension runs only on studio.youtube.com and uses Studio’s own services to load your reports. It remembers your switch setting locally and never sends your data to the developer or third parties.
 >
-> Switch between classic Analytics and the new Insights hub at any time from the toolbar button. Open Studio tabs reload automatically.
+> Switch between classic Analytics and the new Insights hub from the toolbar button. Save any edits before switching because open Studio tabs reload automatically.
 >
 > Not affiliated with or endorsed by YouTube or Google.
 
@@ -43,7 +43,7 @@ Restores the classic YouTube Studio Analytics pages in place of the new Insights
 > Restores the classic YouTube Studio Analytics interface on studio.youtube.com instead of the new Insights hub.
 
 **Host permission justification (`https://studio.youtube.com/*`):**
-> The extension's only function is to change which analytics interface YouTube Studio loads. It must run on studio.youtube.com before Studio's scripts start, to set Studio's analytics-hub feature flag to off. It reloads open Studio tabs when the user flips the switch, so the change applies right away. It runs on no other site.
+> The extension runs only on studio.youtube.com. It runs before Studio starts so it can select classic Analytics in the page's local configuration. It uses Studio's own Analytics service to load the classic layout and cards. It reloads open Studio tabs when the user flips the switch.
 
 **`scripting` justification:**
 > Used to register and unregister the extension's bundled script on studio.youtube.com when the user turns classic Analytics on or off from the toolbar popup. No code is fetched remotely; only the packaged inject.js is registered.

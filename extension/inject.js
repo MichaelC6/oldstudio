@@ -7,17 +7,15 @@
  *   var ytcfg = { d(){...}, get(){...}, set(){...} };
  *   ytcfg.set({ ..., EXPERIMENT_FLAGS: { ... } });
  *
- * and every feature check in the app goes through `_.I(flagName)`, which reads
- * ytcfg's EXPERIMENT_FLAGS. The new "Insights" hub is gated behind
- * `WebFEAllStudioByChannel__enable_analytics_hub_web`. With it off, Studio's own
- * router redirects every hub_* URL back to the classic
+ * Earlier builds checked ytcfg's EXPERIMENT_FLAGS to enable the Insights hub.
+ * With the hub off, Studio's own router redirects hub_* URLs back to the classic
  * /analytics/tab-overview/... pages, the nav item reads "Analytics" again, and
  * the per-video Overview / Reach / Engagement / Audience / Revenue tabs return.
  *
  * We trap `window.ytcfg` so the config store can never expose those flags as
  * true, no matter when or how they are written.
  *
- * Since Studio 1.20261204 the flag is gone: the hub is shown when the channel
+ * Since Studio 1.20261204 the main flag alone is ignored. The channel
  * itself says `features.analyticsHubEligible.status ===
  * "CREATOR_FEATURE_STATUS_ENABLED"`. That channel data reaches the page in
  * three ways, and each is patched to report the feature as disabled:
@@ -26,14 +24,16 @@
  *   - API replies (creator/get_creator_channels etc.), read via JSON.parse or
  *     Response.json() (scoped to channel endpoints and URL-less responses)
  *
- * When classic Analytics is active, we also eliminate classic-only latency and
+ * Studio can reject classic get_screen requests with FAILED_PRECONDITION.
+ * Its Analytics join service still accepts the same screen configuration.
+ *
+ * When classic Analytics is active, we also reduce classic-only latency and
  * loading-bar flicker:
  *   - Skip the 300–800 ms fade-out/fade-in transition on classic Analytics
  *     pages (which the Insights hub already skips) by wrapping ytcp-app's
  *     fadeOutSpec/fadeInSpec computation.
- *   - Start loading the lazy "analytics" module in the background as soon as
- *     ytcp-app exposes its moduleLoader instead of waiting for channel data or
- *     Studio's 5 s delayed prefetch.
+ *   - Load the lazy "analytics" module immediately on Analytics pages. On
+ *     other pages wait for interest in an Analytics link or a quiet moment.
  *   - Smooth the top header progress bar across classic Analytics' sequential
  *     foreground fetch waterfalls (screen layout → card joins → missing entity
  *     metadata) so it stays steady instead of flashing off/on between waves.
@@ -47,8 +47,10 @@
   const FORCED_FLAGS = Object.freeze({
     // Channel + video analytics hub ("Insights").
     WebFEAllStudioByChannel__enable_analytics_hub_web: false,
+    WebFEAllStudioByChannel__enable_analytics_hub_tabs_web: false,
     // Artist-channel and playlist variants of the same hub.
     WebFEAllStudioByChannel__enable_artist_analytics_hub_web: false,
+    WebFEAllStudioByChannel__enable_artist_analytics_hub_tabs_web: false,
     WebFEAllStudioByChannel__enable_playlist_analytics_hub_web: false,
   });
 
@@ -56,25 +58,33 @@
 
   // ---- channel feature: analyticsHubEligible -------------------------------
   const HUB_FEATURE = 'analyticsHubEligible';
+  const ENABLED = 'CREATOR_FEATURE_STATUS_ENABLED';
   const DISABLED = 'CREATOR_FEATURE_STATUS_DISABLED';
+  // Channel data can arrive before ytcfg.CHANNEL_ID. Match it at request
+  // time, and keep the original eligibility only for this page's lifetime.
+  const hubChannelIds = new Set();
   const CHANNEL_ENDPOINTS = [
     '/creator/get_creator_channels',
     '/creator/list_creator_channels',
   ];
 
   // Walk parsed data and mark every analyticsHubEligible feature disabled.
-  const disableHub = (value, depth = 0) => {
+  const disableHub = (value, depth = 0, channelHint) => {
     if (!value || typeof value !== 'object' || depth > 40) return value;
     if (Array.isArray(value)) {
       for (const item of value) disableHub(item, depth + 1);
       return value;
+    }
+    if (value.features?.[HUB_FEATURE]?.status === ENABLED) {
+      const id = value.channelId || channelHint;
+      if (typeof id === 'string' && id) hubChannelIds.add(id);
     }
     for (const key of Object.keys(value)) {
       const child = value[key];
       if (key === HUB_FEATURE && child && typeof child === 'object') {
         try { child.status = DISABLED; } catch {}
       } else if (child && typeof child === 'object') {
-        disableHub(child, depth + 1);
+        disableHub(child, depth + 1, key === 'channel' ? channelHint : undefined);
       }
     }
     return value;
@@ -112,7 +122,8 @@
   const COMPUTE_PREFIX = '__compute__';
   const ANALYTICS_MODULE = 'analytics';
   const BACKGROUND_PRIORITY = 'BACKGROUND';
-  const OBSERVER_TIMEOUT_MS = 10000;
+  const APP_READY_TIMEOUT_MS = 10000;
+  const IDLE_PRELOAD_DELAY_MS = 1500;
   const SMOOTH_BAR_ATTR = 'data-old-studio-smooth-bar';
   const SMOOTH_BAR_ID = 'old-studio-loading-bar';
   const SMOOTH_BAR_VISIBLE_ATTR = 'data-visible';
@@ -123,6 +134,157 @@
   const LOADING_BAR_HIDE_GRACE_MS = 400;
   const LOADING_BAR_HEIGHT_PX = 4;
   const WRAPPED = Symbol('oldStudioWrapped');
+  const UNSUPPORTED_JOIN = Symbol('unsupportedJoin');
+
+  // Studio looks up each requested card by its config with sorted object keys.
+  // A missing key stays in FOREGROUND_LOADING even when the HTTP call succeeded.
+  // Hidden cards still have a config. Layouts may legitimately omit cards.
+  const cardKey = (config) => JSON.stringify(config, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+  });
+
+  const checkedCards = (data, request) => {
+    const keys = new Set();
+    if (Array.isArray(data?.cards)) {
+      for (const card of data.cards) {
+        if (card?.config) keys.add(cardKey(card.config));
+      }
+    }
+    if (request.cardConfigs.some((config) => !keys.has(cardKey(config)))) {
+      // Reject through Studio's fetcher so its usual Retry action is available.
+      throw new Error('YouTube Studio returned an incomplete Analytics chart response.');
+    }
+    return data;
+  };
+
+  const hasRequestedTab = (data, request) => {
+    const tabs = data?.layout?.desktopLayout?.tabs;
+    return Array.isArray(tabs) && tabs.some((tab) => tab?.tabId === request.desktopState.tabId);
+  };
+
+  // Studio's join service supplies its own request context. Keep the entity,
+  // period, currency, tab and card selection, but omit the two large UI
+  // experiment lists. Never substitute another screen or another node's data.
+  const readJoined = async (service, method, key, request) => {
+    const { enabledExperiments, experimentFlags, ...read } = request;
+    let response;
+    try {
+      response = await service.join({
+        nodes: [{ key, value: { [method]: read } }],
+        connectors: [],
+      }, 'web_unknown_place');
+    } catch (error) {
+      // A build without this join node can reject the alternate request.
+      // Preserve Studio's own error in that case. Never retry auth or quota errors.
+      if ([400, 404].includes(error?.error?.code)) return UNSUPPORTED_JOIN;
+      throw error;
+    }
+    if (!Array.isArray(response?.results)) return;
+    const value = response.results.find((item) => item?.key === key)?.value;
+    if (value?.failure) {
+      // Some builds report errors on a node inside an HTTP 200 response.
+      const failure = value.failure.error || value.failure;
+      if (failure.code || failure.status) throw { error: failure };
+      return;
+    }
+    if (!value) return;
+    const data = value[method];
+    if (method === 'getCards') return data && checkedCards(data, request);
+    // Studio indexes sections by the requested tab. Without it, the route
+    // stays on that tab with selectedTabIndex = -1 and an empty report.
+    if (hasRequestedTab(data, request)) return data;
+  };
+
+  // Try each transport at most once. Only a confirmed incompatibility followed
+  // by a usable response should change the order for future reads.
+  const readAnalytics = async (direct, joined, preferJoin, remember) => {
+    if (preferJoin) {
+      const data = await joined();
+      if (data && data !== UNSUPPORTED_JOIN) return data;
+      const fallback = await direct();
+      if (data === UNSUPPORTED_JOIN) remember(false, fallback);
+      return fallback;
+    }
+    try {
+      return await direct();
+    } catch (error) {
+      if (error?.error?.code !== 400 || error.error.status !== 'FAILED_PRECONDITION') throw error;
+      const data = await joined();
+      if (!data || data === UNSUPPORTED_JOIN) throw error;
+      remember(true, data);
+      return data;
+    }
+  };
+
+  const wrapAnalyticsRead = (proto, method, key) => {
+    const original = proto[method];
+    const screen = method === 'getScreen';
+    // One preference per service and method. No cached reports, storage writes,
+    // or shared preference between layouts and cards.
+    const routes = new WeakMap();
+    const wrapped = function (request) {
+      const entity = request?.screenConfig?.entity;
+      const tab = request?.desktopState?.tabId;
+      const matches = screen
+        ? typeof tab === 'string' && tab.startsWith('ANALYTICS_TAB_ID_')
+        : Array.isArray(request?.cardConfigs) && request.cardConfigs.length > 0;
+      if (!entity || !matches) return original.apply(this, arguments);
+
+      // Video, artist and playlist requests identify the entity but omit the
+      // channel. Never use a different channel's eligibility to select join.
+      const activeChannel = window.ytcfg?.get?.('CHANNEL_ID');
+      const owner = entity.contentOwnerId || entity.ownerId;
+      const sameChannel = !entity.channelId || !activeChannel || entity.channelId === activeChannel;
+      const channel = sameChannel && (entity.channelId || activeChannel);
+      const scope = owner ? 'owner:' + owner : channel && 'channel:' + channel;
+      const last = routes.get(this);
+      if (last && last.scope !== scope) routes.delete(this);
+      const preferJoin = scope && last?.scope === scope
+        ? last.preferJoin
+        : screen && !owner && sameChannel && hubChannelIds.has(activeChannel);
+      const direct = () => {
+        const result = original.apply(this, arguments);
+        return screen ? result : Promise.resolve(result).then((data) => checkedCards(data, request));
+      };
+      return readAnalytics(
+        direct,
+        () => readJoined(this, method, key, request),
+        preferJoin,
+        (preferJoin, data) => {
+          if (scope && (!screen || hasRequestedTab(data, request))) {
+            routes.set(this, { scope, preferJoin });
+          }
+        },
+      );
+    };
+    wrapped[WRAPPED] = true;
+    proto[method] = wrapped;
+  };
+
+  // Studio exports the service in core, before the lazy Analytics module can
+  // upgrade an existing overview element. Later hooks cover split builds.
+  let analyticsReadsHooked = false;
+  const hookAnalyticsReads = () => {
+    if (analyticsReadsHooked) return;
+    const studio = window.default_cs;
+    if (!studio) return;
+    for (const name of Object.keys(studio)) {
+      const ctor = Object.getOwnPropertyDescriptor(studio, name)?.value;
+      const proto = typeof ctor === 'function' && ctor.prototype;
+      if (!proto || !Object.hasOwn(proto, 'getScreen')) continue;
+      if (!['getScreen', 'getCards', 'join'].every((method) =>
+        typeof Object.getOwnPropertyDescriptor(proto, method)?.value === 'function'
+      )) continue;
+      if (!['getScreen', 'getCards'].every((method) =>
+        Object.getOwnPropertyDescriptor(proto, method).writable
+      )) continue;
+      if (!proto.getScreen[WRAPPED]) wrapAnalyticsRead(proto, 'getScreen', 'GET_SCREEN');
+      if (!proto.getCards[WRAPPED]) wrapAnalyticsRead(proto, 'getCards', 'GET_CARDS');
+      analyticsReadsHooked = true;
+      return;
+    }
+  };
 
   // Classic page names produced by Studio's route→page mapper (ACb/mCb); hub
   // pages use *.analytics.hub* and already receive a 0 ms fade from Studio.
@@ -139,7 +301,7 @@
   ]);
   const CLASSIC_ANALYTICS_ROUTE_PREFIXES = Array.from(CLASSIC_ANALYTICS_PAGES);
 
-  let analyticsPreloaded = false;
+  const preparedLoaders = new WeakSet();
   let loadingBarSmoothed = false;
   let smoothBarStylesInstalled = false;
 
@@ -304,7 +466,6 @@ html[${SMOOTH_BAR_ATTR}] ${HEADER_PROGRESS_SELECTOR} {
       const initialState = store.getState();
       if (typeof initialState?.loadingStatus !== 'boolean') return false;
 
-      loadingBarSmoothed = true;
       let visible = false;
       let showTimer = 0;
       let hideTimer = 0;
@@ -403,6 +564,7 @@ html[${SMOOTH_BAR_ATTR}] ${HEADER_PROGRESS_SELECTOR} {
       };
 
       store.subscribe(sync);
+      loadingBarSmoothed = true;
       sync();
       return true;
     } catch {
@@ -474,19 +636,106 @@ html[${SMOOTH_BAR_ATTR}] ${HEADER_PROGRESS_SELECTOR} {
     for (const prop of FADE_SPEC_PROPS) wrapFadeSpecProp(proto, prop);
   };
 
-  const preloadAnalytics = (app) => {
-    if (analyticsPreloaded || !PRELOAD) return true;
+  const isAnalyticsPath = (path) => /\/analytics(?:\/|$)/.test(path);
+
+  // Opt-in cold-load experiment for a direct visit to the active channel.
+  // Keep the mask identical to Studio's Analytics channel fetch. Requesting
+  // only featureCountry causes Studio to fetch the entire mask again.
+  const startChannelRead = (controller) => {
     try {
-      // Read el.inst directly when present to avoid ytcp-app's external-access proxy.
-      const loader = app?.inst?.moduleLoader ?? app?.moduleLoader;
-      if (typeof loader?.loadModule !== 'function') return false;
-      analyticsPreloaded = true;
-      const pending = loader.loadModule(ANALYTICS_MODULE, BACKGROUND_PRIORITY);
-      if (pending && typeof pending.catch === 'function') pending.catch(() => {});
-      return true;
-    } catch {
-      return false;
+      if (sessionStorage.getItem('oldStudioParallel') !== '1') return;
+      const id = window.ytcfg?.get?.('CHANNEL_ID');
+      const match = /^\/channel\/([^/]+)\/analytics(?:\/|$)/.exec(location.pathname);
+      if (!id || match?.[1] !== id || controller.currentContentOwnerId) return;
+      const fetcher = controller.channelFetcher;
+      if (!fetcher?.fetch || !fetcher.get || !controller.entityCache) return;
+      const fields = { mask: {
+        channelId: true, title: true, metric: { all: true },
+        permissions: { overallPermissions: true }, features: { all: true },
+        settings: { studio: { all: true }, coreSettings: { featureCountry: true } },
+      } };
+      if (fetcher.get(controller.entityCache, id, fields)) return;
+      // Use Studio's cache and failure handling. Its speculative isPrefetch
+      // option discards errors and makes Studio repeat even a 403 or 429.
+      const pending = fetcher.fetch(id, fields, {
+        fetchingType: BACKGROUND_PRIORITY, freshnessRequirement: 'CACHED_DATA',
+      });
+      Promise.resolve(pending).catch(() => {});
+    } catch {}
+  };
+
+  // On other Studio pages leave the initial render alone. Either keyboard or
+  // pointer intent can start the module before the delayed idle callback.
+  const deferPreload = (start) => {
+    let timer, idle;
+    const intent = (event) => {
+      const link = event.target?.closest?.('a[href]');
+      if (link?.origin === location.origin && isAnalyticsPath(link.pathname)) start();
+    };
+    const schedule = () => {
+      timer = setTimeout(() => {
+        if (typeof requestIdleCallback === 'function') {
+          idle = requestIdleCallback(start, { timeout: 1500 });
+        } else {
+          start();
+        }
+      }, IDLE_PRELOAD_DELAY_MS);
+    };
+    document.addEventListener('pointerover', intent, true);
+    document.addEventListener('focusin', intent, true);
+    if (document.readyState === 'complete') schedule();
+    else window.addEventListener('load', schedule, { once: true });
+    return () => {
+      document.removeEventListener('pointerover', intent, true);
+      document.removeEventListener('focusin', intent, true);
+      window.removeEventListener('load', schedule);
+      clearTimeout(timer);
+      if (idle !== undefined && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle);
+    };
+  };
+
+  const prepareAnalytics = (controller) => {
+    const loader = controller.moduleLoader;
+    if (typeof loader?.loadModule !== 'function') return false;
+    if (preparedLoaders.has(loader)) return true;
+    preparedLoaders.add(loader);
+    const load = loader.loadModule;
+    const immediate = isAnalyticsPath(window.location?.pathname);
+    let started = false;
+    let cancel;
+    const observe = (pending) => {
+      started = true;
+      cancel?.();
+      cancel = undefined;
+      // Subscribe directly. Converting a Studio thenable to a native promise
+      // can defer this subscription until after the very first screen read.
+      try {
+        if (typeof pending?.then === 'function') pending.then(hookAnalyticsReads).catch(() => {});
+        else hookAnalyticsReads();
+      } catch {}
+    };
+    if (!analyticsReadsHooked || (PRELOAD && !immediate)) {
+      try {
+        loader.loadModule = function (name) {
+          const pending = load.apply(this, arguments);
+          if (name === ANALYTICS_MODULE) observe(pending);
+          return pending;
+        };
+      } catch {}
     }
+    if (!PRELOAD) return true;
+    const start = () => {
+      if (started) return;
+      try {
+        if (immediate) startChannelRead(controller);
+        observe(load.call(loader, ANALYTICS_MODULE, BACKGROUND_PRIORITY));
+      } catch {
+        cancel?.();
+      }
+    };
+    if (immediate) start();
+    else cancel = deferPreload(start);
+    return true;
   };
 
   const hookAppInstance = (app) => {
@@ -494,50 +743,35 @@ html[${SMOOTH_BAR_ATTR}] ${HEADER_PROGRESS_SELECTOR} {
     try {
       const controller = app.inst || app;
       patchFadeSpecs(Object.getPrototypeOf(controller));
-    } catch {}
-    const preloaded = preloadAnalytics(app);
-    const smoothed = smoothLoadingBar(app);
-    return preloaded && smoothed;
+      const prepared = prepareAnalytics(controller);
+      const smoothed = smoothLoadingBar(app);
+      return prepared && smoothed;
+    } catch {
+      return false;
+    }
   };
 
   const initAppHooks = () => {
     if (!window.customElements || typeof customElements.whenDefined !== 'function') return;
+    customElements.whenDefined('yta-overview-app').then(hookAnalyticsReads).catch(() => {});
     customElements.whenDefined(APP_TAG).then((AppClass) => {
       try {
         if (AppClass && AppClass.prototype) patchFadeSpecs(AppClass.prototype);
       } catch {}
 
-      const findAndHook = () => {
-        const app = document.querySelector(APP_TAG);
-        if (!app) return { found: false, preloaded: false };
-        return { found: true, preloaded: hookAppInstance(app) };
+      // Controller properties and service exports can appear after the element,
+      // even after load, without any DOM mutation. Bound retries on new builds.
+      const deadline = Date.now() + APP_READY_TIMEOUT_MS;
+      let delay = 16;
+      const attach = () => {
+        try { hookAnalyticsReads(); } catch {}
+        const ready = hookAppInstance(document.querySelector(APP_TAG));
+        if ((ready && analyticsReadsHooked) || Date.now() >= deadline) return;
+        setTimeout(attach, delay);
+        delay = Math.min(delay * 2, 500);
       };
-
-      const initial = findAndHook();
-      if (initial.found && initial.preloaded) return;
-
-      if (!initial.found && typeof MutationObserver === 'function') {
-        const root = document.documentElement || document;
-        if (root) {
-          let stopTimer = 0;
-          const observer = new MutationObserver(() => {
-            if (findAndHook().found) {
-              observer.disconnect();
-              clearTimeout(stopTimer);
-            }
-          });
-          observer.observe(root, { childList: true, subtree: true });
-          stopTimer = setTimeout(() => { observer.disconnect(); }, OBSERVER_TIMEOUT_MS);
-        }
-      }
-
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', findAndHook, { once: true });
-      }
-      if (document.readyState !== 'complete') {
-        window.addEventListener('load', findAndHook, { once: true });
-      }
-    });
+      attach();
+    }).catch(() => {});
   };
 
   // CHUNKED_PREFETCH_DATA: [{ key, data: Promise<channel> }, ...]
@@ -545,7 +779,11 @@ html[${SMOOTH_BAR_ATTR}] ${HEADER_PROGRESS_SELECTOR} {
     if (!Array.isArray(list)) return list;
     return list.map((entry) =>
       entry && entry.data && typeof entry.data.then === 'function'
-        ? Object.assign({}, entry, { data: entry.data.then((data) => disableHub(data)) })
+        ? Object.assign({}, entry, { data: entry.data.then((data) => {
+          // Only single-channel prefetches can supply a missing payload ID.
+          const hint = entry.key?.prefetch_type === 'CreatorChannelData' && entry.key.entity_id;
+          return disableHub(data, 0, hint);
+        }) })
         : entry,
     );
   };
